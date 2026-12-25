@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Health Plan Cost Simulator — sample data</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:64rem;padding:0 1rem;color:#16130e;background:#f6f4ef}
+  h1{font-size:2rem} .accent{color:#c8102e}
+  label{display:block;margin:.6rem 0;font-weight:600}
+  input{margin-left:.5rem;padding:.35rem;width:8rem}
+  table{border-collapse:collapse;width:100%;background:#fff;margin-top:1rem}
+  th,td{border:1px solid #16130e;padding:.5rem;text-align:right}
+  th:first-child,td:first-child{text-align:left}
+  tr.best{background:#fde8ec;font-weight:700}
+  button{background:#c8102e;color:#fff;border:0;padding:.5rem 1rem;margin-right:.5rem;cursor:pointer;font-weight:700}
+  :focus-visible{outline:3px solid #c8102e;outline-offset:2px}
+</style>
+</head>
+<body>
+<h1>Health Plan <span class="accent">Cost Simulator</span></h1>
+<p>Compare sample health plans by <strong>true annual cost</strong> — premiums, copays, deductible,
+coinsurance, out-of-pocket maximum and employer contribution. Sample/fake data only; a simplified
+model (copays count toward the out-of-pocket max, not the deductible). Not insurance advice.</p>
+
+<div role="group" aria-label="Usage presets">
+  <button type="button" data-preset="low">Low use</button>
+  <button type="button" data-preset="moderate">Moderate use</button>
+  <button type="button" data-preset="high">High use</button>
+</div>
+
+<form id="usage">
+  <label>Primary-care visits <input id="primary" type="number" min="0" max="100" value="4"></label>
+  <label>Specialist visits <input id="specialist" type="number" min="0" max="100" value="2"></label>
+  <label>Other care subject to deductible ($) <input id="other" type="number" min="0" step="50" value="4000"></label>
+</form>
+
+<p id="summary" aria-live="polite"></p>
+<div id="results"></div>
+<h2>When each plan wins</h2>
+<ul id="bands"></ul>
+
+<script>
+const money = c => "$" + (c/100).toLocaleString(undefined,{minimumFractionDigits:2});
+const presets = { low:[2,0,500], moderate:[4,2,4000], high:[6,6,20000] };
+async function run(){
+  const body = { primaryVisits:+primary.value, specialistVisits:+specialist.value, otherCareCents:Math.round(+other.value*100) };
+  const res = await fetch("/api/compare",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const data = await res.json();
+  if(!res.ok){ summary.textContent = "Please check the inputs: " + Object.values(data.errors).join(" "); return; }
+  const rows = data.comparison.results.map(r =>
+    `<tr class="${r.isBest?"best":""}"><th scope="row">${r.planName}${r.isBest?" — lowest total":""}${r.hitOutOfPocketMax?" (out-of-pocket max reached)":""}</th>`+
+    `<td>${money(r.annualPremiumCents)}</td><td>${money(r.copaysCents)}</td><td>${money(r.deductiblePaidCents)}</td>`+
+    `<td>${money(r.coinsuranceCents)}</td><td>${money(r.outOfPocketCents)}</td><td>${money(r.totalCostCents)}</td><td>${money(r.worstCaseCents)}</td></tr>`).join("");
+  results.innerHTML = `<table><caption>True annual cost by sample plan, lowest first</caption>
+    <thead><tr><th>Plan</th><th>Premium/yr</th><th>Copays</th><th>Deductible paid</th><th>Coinsurance</th><th>Out-of-pocket</th><th>Total cost</th><th>Worst case</th></tr></thead>
+    <tbody>${rows}</tbody></table>`;
+  const best = data.comparison.results[0];
+  summary.textContent = `Lowest total cost: ${best.planName} at ${money(best.totalCostCents)} per year — ${money(data.comparison.savingsVsWorstCents)} less than the most expensive option for this usage.`;
+  bands.innerHTML = data.sensitivity.map(b =>
+    `<li>Other-care spending ${money(b.fromOtherCareCents)}–${money(b.toOtherCareCents)}: <strong>${b.bestPlanId}</strong> is cheapest.</li>`).join("");
+}
+document.querySelectorAll("[data-preset]").forEach(btn => btn.addEventListener("click", () => {
+  const [p,s,o] = presets[btn.dataset.preset]; primary.value=p; specialist.value=s; other.value=o; run();
+}));
+document.getElementById("usage").addEventListener("input", run);
+run();
+</script>
+</body>
+</html>
